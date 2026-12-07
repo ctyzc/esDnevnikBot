@@ -1,0 +1,7 @@
+requests==2.32.5
+beautifulsoup4==4.15.0
+google-auth==2.50.0
+# Windows has no system time zone database (needed for Europe/Belgrade).
+tzdata==2026.4
+# Windows Credential Manager / macOS Keychain access (friend installer).
+keyring==25.7.0; sys_platform == "win32" or sys_platform == "darwin"

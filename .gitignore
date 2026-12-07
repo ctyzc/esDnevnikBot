@@ -1,0 +1,13 @@
+state/
+__pycache__/
+*.pyc
+.env
+*.json.key
+service-account*.json
+.venv/
+.DS_Store
+installer/build_config.py
+build/
+dist/
+*.spec
+selftest.log

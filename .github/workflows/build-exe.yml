@@ -1,0 +1,111 @@
+name: Build eDnevnikBot for friends (Windows + Mac)
+
+# Manual only: Actions → "Build eDnevnikBot for friends" → Run workflow.
+# Needs the repository secret FRIEND_BOT_TOKEN (the Telegram bot token that gets
+# embedded in the app). Results are private run artifacts:
+#   eDnevnikBot (Windows .exe) and eDnevnikBot-mac (Apple Silicon .app in a zip).
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Embed bot token
+        shell: python
+        env:
+          TOKEN: ${{ secrets.FRIEND_BOT_TOKEN }}
+        run: |
+          import os, sys
+          token = os.environ.get("TOKEN", "").strip()
+          if not token:
+              sys.exit("Repository secret FRIEND_BOT_TOKEN is missing")
+          with open("installer/build_config.py", "w", encoding="utf-8") as f:
+              f.write(f"BOT_TOKEN = {token!r}\n")
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --onefile --noconsole --name eDnevnikBot
+          --paths . --paths windows --paths installer
+          --collect-data tzdata --collect-submodules win32ctypes
+          --hidden-import keyring.backends.Windows --hidden-import build_config
+          installer/app.py
+
+      - name: Self-test the packaged exe
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\eDnevnikBot.exe -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content selftest.log
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eDnevnikBot
+          path: dist/eDnevnikBot.exe
+          retention-days: 7
+
+  mac:
+    runs-on: macos-latest   # Apple Silicon (M1 and newer)
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Embed bot token
+        shell: python
+        env:
+          TOKEN: ${{ secrets.FRIEND_BOT_TOKEN }}
+        run: |
+          import os, sys
+          token = os.environ.get("TOKEN", "").strip()
+          if not token:
+              sys.exit("Repository secret FRIEND_BOT_TOKEN is missing")
+          with open("installer/build_config.py", "w", encoding="utf-8") as f:
+              f.write(f"BOT_TOKEN = {token!r}\n")
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --windowed --name eDnevnikBot
+          --osx-bundle-identifier local.ednevnik-bot
+          --paths . --paths windows --paths installer
+          --collect-data tzdata
+          --hidden-import keyring.backends.macOS --hidden-import build_config
+          installer/app.py
+
+      - name: Self-test the packaged app
+        run: |
+          set +e
+          dist/eDnevnikBot.app/Contents/MacOS/eDnevnikBot --selftest
+          code=$?
+          cat selftest.log
+          exit $code
+
+      - name: Zip the app (keeps the bundle's signature and symlinks)
+        run: ditto -c -k --keepParent dist/eDnevnikBot.app eDnevnikBot-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eDnevnikBot-mac
+          path: eDnevnikBot-mac.zip
+          retention-days: 7
